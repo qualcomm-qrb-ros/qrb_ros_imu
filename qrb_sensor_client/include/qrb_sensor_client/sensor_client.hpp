@@ -62,7 +62,7 @@ private:
   int get_sensors_fd(int fd_number, std::vector<int> & sensors_fd);
 
   std::mutex mtx_;
-  int _client_fd{ 0 };
+  int _client_fd{0};
 
   bool sensor_statue[SENSOR_SIZE];
   IMUSensor sensor;
