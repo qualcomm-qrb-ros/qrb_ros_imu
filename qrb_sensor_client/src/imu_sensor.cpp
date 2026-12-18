@@ -121,19 +121,21 @@ int IMUSensor::get_sensors_ptr()
     return -1;
   }
 
-  char * temp = (char *)(void *)mmap(NULL, SHARED_MEMORY_SIZE, PROT_READ, MAP_SHARED, accel_fd_, 0);
-  if (temp == nullptr) {
-    std::cout << "[ERROR] [" << logger_ << "]: sensors_buffer_ptr is nullptr!" << std::endl;
+  void * temp = mmap(NULL, SHARED_MEMORY_SIZE, PROT_READ, MAP_SHARED, accel_fd_, 0);
+  if (temp == MAP_FAILED) {
+    std::cout << "[ERROR] [" << logger_ << "]: mmap sensor buffer failed!" << std::endl;
     return -1;
   }
-  accel_buffer_ptr_ = temp;
+  accel_buffer_ptr_ = static_cast<char *>(temp);
 
-  temp = (char *)(void *)mmap(NULL, SHARED_MEMORY_SIZE, PROT_READ, MAP_SHARED, gyro_fd_, 0);
-  if (temp == nullptr) {
-    std::cout << "[ERROR] [" << logger_ << "]: sensors_buffer_ptr is nullptr!" << std::endl;
+  temp = mmap(NULL, SHARED_MEMORY_SIZE, PROT_READ, MAP_SHARED, gyro_fd_, 0);
+  if (temp == MAP_FAILED) {
+    std::cout << "[ERROR] [" << logger_ << "]: mmap sensor buffer failed!" << std::endl;
+    munmap(accel_buffer_ptr_, SHARED_MEMORY_SIZE);
+    accel_buffer_ptr_ = nullptr;
     return -1;
   }
-  gyro_buffer_ptr_ = temp;
+  gyro_buffer_ptr_ = static_cast<char *>(temp);
 
   return 0;
 }

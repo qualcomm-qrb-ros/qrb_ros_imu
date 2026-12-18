@@ -131,10 +131,11 @@ void ImuComponent::publish_msg()
       accel_ptr += 1;
       gyro_ptr += 1;
     }
-    if (debug_) {
-      RCLCPP_INFO(this->get_logger(), "latency: %lld ns", latency_sum / pack_num);
-      latency_sum = 0;
+    if (debug_ && pack_num > 0) {
+      const long long samples = pack_num;
+      RCLCPP_INFO(this->get_logger(), "latency: %lld ns", latency_sum / samples);
     }
+    latency_sum = 0;
   }
 }
 }  // namespace imu

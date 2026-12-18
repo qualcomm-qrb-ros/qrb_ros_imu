@@ -17,6 +17,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <iostream>
 #include <string>
 #include <thread>
@@ -29,11 +30,10 @@ namespace sensor_client
 int SensorClient::get_sensors_fd(int fd_number, std::vector<int> & sensors_fd)
 {
   msghdr msg;
-  cmsghdr * cm;
-  int * fds = (int *)malloc(fd_number * sizeof(int));
+  const size_t fds_len = fd_number * sizeof(int);
 
   char buf[2];
-  char rec_buf[CMSG_SPACE(fd_number * sizeof(int))];
+  std::vector<char> rec_buf(CMSG_SPACE(fds_len));
 
   iovec iov[1];
   iov[0].iov_base = buf;
@@ -45,21 +45,24 @@ int SensorClient::get_sensors_fd(int fd_number, std::vector<int> & sensors_fd)
   msg.msg_name = nullptr;
   msg.msg_namelen = 0;
 
-  msg.msg_control = &rec_buf;
-  msg.msg_controllen = sizeof(rec_buf);
+  msg.msg_control = rec_buf.data();
+  msg.msg_controllen = rec_buf.size();
   if (recvmsg(_client_fd, &msg, 0) < 0) {
     perror("recvmsg failed");
     return -1;
   }
 
   std::cout << "[INFO] [" << logger_ << "]: recvmsg success " << std::endl;
-  cm = CMSG_FIRSTHDR(&msg);
-
-  memcpy(fds, (int *)CMSG_DATA(cm), fd_number * sizeof(int));
-  for (int i = 0; i < fd_number; i++) {
-    sensors_fd.emplace_back(fds[i]);
+  cmsghdr * cm = CMSG_FIRSTHDR(&msg);
+  if (cm == nullptr || cm->cmsg_level != SOL_SOCKET || cm->cmsg_type != SCM_RIGHTS ||
+      cm->cmsg_len < CMSG_LEN(fds_len)) {
+    std::cout << "[ERROR] [" << logger_ << "]: no sensor fd received" << std::endl;
+    return -1;
   }
-  free(fds);
+
+  std::vector<int> fds(fd_number);
+  memcpy(fds.data(), CMSG_DATA(cm), fds_len);
+  sensors_fd.insert(sensors_fd.end(), fds.begin(), fds.end());
   return 0;
 }
 
@@ -101,14 +104,14 @@ bool SensorClient::get_config_data(SensorType type)
   }
 
   // send get config request
-  int requets_msg[2] = { GETCONFIG, sensor_type };
+  int requets_msg[2] = {GETCONFIG, sensor_type};
   int send_len = send(_client_fd, &requets_msg, sizeof(requets_msg), 0);
   if (send_len <= 0) {
     std::cout << "[ERROR] [" << logger_ << "]: send get config failed " << std::endl;
   }
 
   // receive the config
-  int rec_msg[2] = { -1, -1 };
+  int rec_msg[2] = {-1, -1};
   int len = recv(_client_fd, &rec_msg, sizeof(rec_msg), 0);
   if (len <= 0) {
     std::cout << "[ERROR] [" << logger_ << "]: recv sample_rate failed " << std::endl;
@@ -122,8 +125,8 @@ bool SensorClient::get_config_data(SensorType type)
   sensor.set_sample_rate(rec_msg[1]);
 
   // send start request
-  requets_msg[0] = START;
-  send_len = send(_client_fd, &requets_msg, sizeof(requets_msg), 0);
+  int start_msg[2] = {START, sensor_type};
+  send_len = send(_client_fd, &start_msg, sizeof(start_msg), 0);
   if (send_len <= 0) {
     std::cout << "[ERROR] [" << logger_ << "]: send get config failed " << std::endl;
     return false;
@@ -151,7 +154,7 @@ bool SensorClient::get_imu_data(sensors_event_t ** accel_ptr,
     sensors_event_t ** gyro_ptr,
     int32_t * sample_count)
 {
-  mtx_.lock();
+  std::lock_guard<std::mutex> lock(mtx_);
   if (!sensor_statue[IMU]) {
     bool ret = get_config_data(SensorType::IMU_TYPE);
     if (!ret) {
@@ -159,14 +162,12 @@ bool SensorClient::get_imu_data(sensors_event_t ** accel_ptr,
       return false;
     }
   }
-  bool ret = sensor.get_data(accel_ptr, gyro_ptr, &sample_count);
-  mtx_.unlock();
-  return ret;
+  return sensor.get_data(accel_ptr, gyro_ptr, &sample_count);
 }
 
 void end_connect(int client_fd)
 {
-  int requets_msg[2] = { STOP, SENSOR_SIZE };
+  int requets_msg[2] = {STOP, SENSOR_SIZE};
   int send_len = send(client_fd, &requets_msg, sizeof(requets_msg), 0);
   if (send_len < 0) {
     std::cout << "[ERROR] [SensorClient]: socket send failed" << std::endl;
